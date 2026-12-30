@@ -20,9 +20,7 @@ const save = () => { try { localStorage.setItem('wensday-settings', JSON.stringi
 
 /** The showing in the address bar, such as /s/dune-part-three/legend-olympia/202612312100-2d */
 const routeId = () => location.pathname.match(/^\/[si]\/(.+?)\/?$/)?.[1] ?? null;
-/** Ask "Are you going?" on /i/ links, and on any link to a showing someone already invited people to. */
-const isInvite = () => location.pathname.startsWith('/i/') || guests.invited;
-/** /ours lists our invites, /ours/watched is who watched what. */
+/** /ours lists our plans, /ours/watched is who watched what. */
 const isOurs = () => /^\/ours(\/watched)?\/?$/.test(location.pathname);
 let listScroll = 0;
 let backdropOf = null;
@@ -155,37 +153,47 @@ function renderShow(id) {
         ${s.backup ? `<p class="oops">Legend’s site isn’t answering, so this time comes from another listing. Check it with ${esc(s.cinema.chain)} before you go.</p>` : ''}
         <div id="guests" data-flip="d8"></div>
         <dl data-flip="d6">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-        <div class="acts" data-flip="d7"><button class="main" id="invite" data-do="invite"${s.startMs > Date.now() ? '' : ' hidden'}>Invite friends</button><button class="btn" id="share" data-do="share">Just share</button>${s.startMs > Date.now() ? `<a class="btn" href="${https(s.url)}" target="_blank" rel="noopener noreferrer">Book at ${esc(s.cinema.chain)}</a>` : '<span class="muted">This showing has already started.</span>'}</div>
+        <div class="acts" data-flip="d7"><button class="btn" id="share" data-do="share">Share</button>${s.startMs > Date.now() ? `<a class="btn" href="${https(s.url)}" target="_blank" rel="noopener noreferrer">Book at ${esc(s.cinema.chain)}</a>` : '<span class="muted">This showing has already started.</span>'}</div>
       </div>
     </article></div>`;
-  if (guests.id !== id) { Object.assign(guests, { id, people: null, invited: false, error: '', asking: false, busy: false }); loadGuests(); }
+  if (guests.id !== id) { Object.assign(guests, { id, people: null, error: '', asking: false, busy: false }); loadGuests(); }
   renderGuests();
 }
 
 // ---------- Who is going ----------
 let myName = '';
 try { myName = localStorage.getItem('wensday-name') ?? ''; } catch { /* private mode */ }
-const guests = { id: null, people: null, invited: false, error: '', asking: false, busy: false };
+const guests = { id: null, people: null, error: '', asking: false, busy: false };
 const sameName = (a, b) => a.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase() === b.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+/** "Dara is going." or "Dara, Vanna and 3 others are going." */
+function goingLine(people) {
+  const rest = people.length - 2;
+  const names = rest > 1 ? [...people.slice(0, 2), `${rest} others`] : people;
+  return `${names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names.at(-1)}` : names[0]} ${people.length > 1 ? 'are' : 'is'} going.`;
+}
 
 function renderGuests() {
   const box = $('#guests');
   if (!box) return;
   const { people, error, asking, busy } = guests;
   const s = data.showtimes.find((x) => x.id === guests.id);
-  const open = isInvite() && s?.startMs > Date.now();
-  $('#share').hidden = open; // the invite button already shares it
+  const open = s?.startMs > Date.now();
   const mine = myName && people?.find((p) => sameName(p, myName));
-  const ask = !open || !people ? '' : mine
-    ? `<p class="yes" data-flip="g-yes">You’re going, ${esc(mine)}! <button id="g-no" data-do="no"${busy ? ' disabled' : ''}>Can’t make it</button></p>`
+  const ask = !open || (error && !people) ? '' : mine
+    ? `<p class="yes" data-flip="g-yes">You’re going! <button id="g-no" data-do="no"${busy ? ' disabled' : ''}>Can’t make it</button></p>`
     : asking
-      ? `<form id="g-form" data-flip="g-form"><label for="g-name">Your name</label><div><input id="g-name" maxlength="30" autocomplete="nickname" required value="${esc(myName)}"><button class="main"${busy ? ' disabled' : ''}>${busy ? 'Saving…' : 'I’m in'}</button></div></form>`
-      : '<div class="ask" data-flip="g-ask"><strong>Are you going?</strong><button class="main" id="g-yes" data-do="yes">Yes</button></div>';
-  const list = people?.length
-    ? `<h3 data-flip="g-count">${people.length} going</h3><ul>${people.map((p) => `<li data-flip="g:${esc(p.toLowerCase())}">${esc(p)}</li>`).join('')}</ul>`
-    : open && people ? '<p class="muted">Nobody yet. Be the first!</p>' : '';
-  box.className = ask || list || (error && isInvite()) ? 'on' : '';
-  box.innerHTML = `${ask}${error && isInvite() ? `<p class="oops" role="alert">${esc(error)}</p>` : ''}${list}`;
+      ? `<form id="g-form" data-flip="g-form"><label for="g-name">Your name</label><div><input id="g-name" maxlength="30" autocomplete="nickname" required value="${esc(myName)}"><button class="main"${busy ? ' disabled' : ''}>${busy ? 'Saving…' : 'Join'}</button></div></form>`
+      : `<div class="ask" data-flip="g-ask"><p>${people?.length ? `<strong>${esc(goingLine(people))}</strong><small>Coming along?</small>` : '<strong>Want to go?</strong><small>Be the first, and it shows up in Our movies.</small>'}</p><button class="main" id="g-yes" data-do="yes"${people ? '' : ' disabled'}>${people?.length ? 'Join' : 'I’m going'}</button></div>`;
+  // The line above already names up to three people, so list them only when there is more to say.
+  const list = people?.length && (mine || asking || !open || people.length > 3)
+    ? `<h3 data-flip="g-count">${people.length} going</h3><ul>${people.map((p) => `<li data-flip="g:${esc(p.toLowerCase())}">${esc(p)}${p === mine ? ' (you)' : ''}</li>`).join('')}</ul>`
+    : '';
+  const share = $('#share'); // the same link either way, but once you are going it is an invitation
+  share.textContent = open && mine ? 'Invite friends' : 'Share';
+  share.className = open && mine ? 'main' : 'btn';
+  box.className = ask || list || (error && open) ? 'on' : '';
+  box.innerHTML = `${ask}${error && open ? `<p class="oops" role="alert">${esc(error)}</p>` : ''}${list}`;
 }
 const updateGuests = () => { const box = $('#guests'); if (box) glide(box, renderGuests); };
 
@@ -195,7 +203,7 @@ async function callGuests(method, name) {
   try {
     const res = await fetch(`/api/going/${id}`, name === undefined ? {} : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
     const body = await res.json();
-    next = res.ok ? { people: body.people, invited: body.invited, error: '' } : { error: body.error };
+    next = res.ok ? { people: body.people, error: '' } : { error: body.error };
   } catch { next = { error: 'Couldn’t reach the guest list. Check your connection.' }; }
   if (guests.id !== id) return false; // moved to another showing meanwhile
   Object.assign(guests, next, { busy: false });
@@ -244,12 +252,12 @@ function renderOurs() {
 }
 
 function comingUp(list) {
-  if (!list.length) return '<p class="none" data-flip="o-none">No plans yet. Open a showing and tap Invite friends to start one.</p>';
+  if (!list.length) return '<p class="none" data-flip="o-none">No plans yet. Open a showing and tap Join to start one.</p>';
   return `<div class="plans">${list.sort((a, b) => a.startMs - b.startMs).map((s) => {
     const local = new Date(s.startMs + 7 * 3600000); // Phnom Penh time
-    return `<a class="plan" data-flip="o:${esc(s.id)}" data-show href="/i/${esc(s.id)}">${thumb(s)}<div><h2>${esc(s.title)}</h2>
+    return `<a class="plan" data-flip="o:${esc(s.id)}" data-show href="/s/${esc(s.id)}">${thumb(s)}<div><h2>${esc(s.title)}</h2>
       <p class="at">${dayName(local.toISOString().slice(0, 10))}, ${clock(local.getUTCHours() * 60 + local.getUTCMinutes())}</p><p class="muted">${esc(s.cinema)}</p>
-      ${s.people.length ? `<ul class="names">${s.people.map(nameTag).join('')}</ul>` : '<p class="muted">Nobody has said yes yet</p>'}</div></a>`;
+      <ul class="names">${s.people.map(nameTag).join('')}</ul></div></a>`;
   }).join('')}</div>`;
 }
 
@@ -279,7 +287,7 @@ function show() {
 
 async function share(button) {
   const label = button.textContent;
-  const url = `${location.origin}/${button.id === 'invite' || isInvite() ? 'i' : 's'}/${routeId()}`;
+  const url = `${location.origin}/s/${routeId()}`;
   // Phones open their own share sheet. Computers copy the link instead.
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ url }); } catch { /* closed without sharing */ }
@@ -404,13 +412,6 @@ document.addEventListener('click', (e) => {
   if (d.move) { move(d.move, d.id, +d.step); save(); return drawSettings(); }
   if (d.do === 'settings') { renderSettings(); $('.body').scrollTop = 0; return $('#settings').showModal(); }
   if (d.do === 'share') return share(b);
-  if (d.do === 'invite') {
-    // Move to the invite page too, so whoever invites can say yes themselves.
-    // Put it under "Coming up" for everyone, even before the first yes.
-    fetch(`/api/going/${routeId()}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"invite":true}' }).catch(() => {});
-    if (!location.pathname.startsWith('/i/')) { history.replaceState(null, '', `/i/${routeId()}`); updateGuests(); }
-    return share(b);
-  }
   if (d.do === 'yes') { guests.asking = true; updateGuests(); return $('#g-name').focus(); }
   if (d.do === 'no') return answer('DELETE', myName);
   if (d.do === 'back') return go('/');
