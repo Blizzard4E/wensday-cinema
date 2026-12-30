@@ -20,8 +20,8 @@ const save = () => { try { localStorage.setItem('wensday-settings', JSON.stringi
 
 /** The showing in the address bar, such as /s/dune-part-three/legend-olympia/202612312100-2d */
 const routeId = () => location.pathname.match(/^\/[si]\/(.+?)\/?$/)?.[1] ?? null;
-/** /i/... is the same page as /s/..., plus the question "Are you going?" */
-const isInvite = () => location.pathname.startsWith('/i/');
+/** Ask "Are you going?" on /i/ links, and on any link to a showing someone already invited people to. */
+const isInvite = () => location.pathname.startsWith('/i/') || guests.invited;
 /** /ours lists our invites, /ours/watched is who watched what. */
 const isOurs = () => /^\/ours(\/watched)?\/?$/.test(location.pathname);
 let listScroll = 0;
@@ -155,17 +155,17 @@ function renderShow(id) {
         ${s.backup ? `<p class="oops">Legend’s site isn’t answering, so this time comes from another listing. Check it with ${esc(s.cinema.chain)} before you go.</p>` : ''}
         <div id="guests" data-flip="d8"></div>
         <dl data-flip="d6">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-        <div class="acts" data-flip="d7"><button class="main" id="invite" data-do="invite"${s.startMs > Date.now() ? '' : ' hidden'}>Invite friends</button><button class="btn" id="share" data-do="share">Share</button>${s.startMs > Date.now() ? `<a class="btn" href="${https(s.url)}" target="_blank" rel="noopener noreferrer">Book at ${esc(s.cinema.chain)}</a>` : '<span class="muted">This showing has already started.</span>'}</div>
+        <div class="acts" data-flip="d7"><button class="main" id="invite" data-do="invite"${s.startMs > Date.now() ? '' : ' hidden'}>Invite friends</button><button class="btn" id="share" data-do="share">Just share</button>${s.startMs > Date.now() ? `<a class="btn" href="${https(s.url)}" target="_blank" rel="noopener noreferrer">Book at ${esc(s.cinema.chain)}</a>` : '<span class="muted">This showing has already started.</span>'}</div>
       </div>
     </article></div>`;
-  if (guests.id !== id) { Object.assign(guests, { id, people: null, error: '', asking: false, busy: false }); loadGuests(); }
+  if (guests.id !== id) { Object.assign(guests, { id, people: null, invited: false, error: '', asking: false, busy: false }); loadGuests(); }
   renderGuests();
 }
 
 // ---------- Who is going ----------
 let myName = '';
 try { myName = localStorage.getItem('wensday-name') ?? ''; } catch { /* private mode */ }
-const guests = { id: null, people: null, error: '', asking: false, busy: false };
+const guests = { id: null, people: null, invited: false, error: '', asking: false, busy: false };
 const sameName = (a, b) => a.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase() === b.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
 
 function renderGuests() {
@@ -174,6 +174,7 @@ function renderGuests() {
   const { people, error, asking, busy } = guests;
   const s = data.showtimes.find((x) => x.id === guests.id);
   const open = isInvite() && s?.startMs > Date.now();
+  $('#share').hidden = open; // the invite button already shares it
   const mine = myName && people?.find((p) => sameName(p, myName));
   const ask = !open || !people ? '' : mine
     ? `<p class="yes" data-flip="g-yes">You’re going, ${esc(mine)}! <button id="g-no" data-do="no"${busy ? ' disabled' : ''}>Can’t make it</button></p>`
@@ -194,7 +195,7 @@ async function callGuests(method, name) {
   try {
     const res = await fetch(`/api/going/${id}`, name === undefined ? {} : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
     const body = await res.json();
-    next = res.ok ? { people: body.people, error: '' } : { error: body.error };
+    next = res.ok ? { people: body.people, invited: body.invited, error: '' } : { error: body.error };
   } catch { next = { error: 'Couldn’t reach the guest list. Check your connection.' }; }
   if (guests.id !== id) return false; // moved to another showing meanwhile
   Object.assign(guests, next, { busy: false });
@@ -278,7 +279,7 @@ function show() {
 
 async function share(button) {
   const label = button.textContent;
-  const url = `${location.origin}/${button.id === 'invite' ? 'i' : 's'}/${routeId()}`;
+  const url = `${location.origin}/${button.id === 'invite' || isInvite() ? 'i' : 's'}/${routeId()}`;
   // Phones open their own share sheet. Computers copy the link instead.
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ url }); } catch { /* closed without sharing */ }
@@ -407,7 +408,7 @@ document.addEventListener('click', (e) => {
     // Move to the invite page too, so whoever invites can say yes themselves.
     // Put it under "Coming up" for everyone, even before the first yes.
     fetch(`/api/going/${routeId()}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"invite":true}' }).catch(() => {});
-    if (!isInvite()) { history.replaceState(null, '', `/i/${routeId()}`); updateGuests(); }
+    if (!location.pathname.startsWith('/i/')) { history.replaceState(null, '', `/i/${routeId()}`); updateGuests(); }
     return share(b);
   }
   if (d.do === 'yes') { guests.asking = true; updateGuests(); return $('#g-name').focus(); }

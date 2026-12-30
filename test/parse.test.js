@@ -108,6 +108,8 @@ test('the guest list refuses bad requests', async () => {
   const soon = 'dune/legend-olympia/209912312100-2d';
   assert.equal(startOf('dune/legend-olympia/202612312100-2d'), Date.parse('2026-12-31T14:00:00Z'));
   assert.equal(await call(soon), 200);
+  const invited = await handleGoing(new Request(`http://x/api/going/${soon}`), { listings, guests: { ...guests, knows: async () => true } });
+  assert.deepEqual(await invited.json(), { people: ['Dara'], invited: true });
   assert.equal(await call(soon, 'POST', '{"name":"Dara"}'), 200);
   assert.equal(added[0].title, 'Dune'); // kept, so our history outlives the listing
   assert.equal(await call(soon, 'POST', '{"invite":true}'), 200);
