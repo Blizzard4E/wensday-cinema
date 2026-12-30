@@ -1,0 +1,13 @@
+{
+  "name": "wensday-cinema",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Phnom Penh movie showtimes from every cinema in one place",
+  "type": "module",
+  "engines": { "node": ">=20" },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "test": "node --test"
+  }
+}

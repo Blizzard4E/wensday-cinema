@@ -1,0 +1,41 @@
+# Wensday cinema
+
+Movie times from Phnom Penh cinemas in one place, made for our friend group.
+
+- Pick a movie and see every showing at Legend, Fable, Prime and Sabay
+- Star the "perfect" showings: set the start time, end time and 2D/3D
+- Fade or hide premium halls (VIP, Gold, ScreenX and so on)
+- Put your favourite brand and branches first
+- Skip movies by country, and skip Khmer dubs
+
+Settings are saved in each person's own browser.
+
+## Run it
+
+Needs Node 20 or newer. There is nothing to install.
+
+```
+npm start
+npm test
+```
+
+Then open http://localhost:3000.
+
+## Put it online
+
+Import this repo in Netlify. `netlify.toml` already has the settings, so leave the build command empty.
+
+## How it works
+
+Plain HTML, CSS and JavaScript in `public/`, with no framework. Browsers cannot read the cinema
+sites directly, so a small piece of code in `lib/` collects the times and merges the same movie
+across cinemas. `netlify/functions/listings.mjs` runs it on Netlify and `server.js` runs it locally.
+
+| Cinema | Source |
+| --- | --- |
+| Legend, Fable | legend.com.kh (MerlMovie as backup) |
+| Prime | primecineplex.com |
+| Sabay | cambodiamovietimes.com (MerlMovie) |
+
+Times are refreshed about once an hour to go easy on those sites. Always check the cinema's own
+page before you go. This is a fan project and is not connected to any of the cinemas.
