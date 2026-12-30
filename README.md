@@ -26,21 +26,21 @@ Then open http://localhost:3000.
 
 ## Put it online
 
-Import this repo in Netlify. `netlify.toml` already has the settings, so leave the build command empty.
+Import this repo in Vercel and add `DATABASE_URL` (see below). `vercel.json` already has the settings.
 
 ## Guest list
 
 Invite links let friends say yes and add their name. That needs a free [Neon](https://neon.tech) Postgres
 database. Put its connection string in `DATABASE_URL`: copy `.env.example` to `.env` on your computer, and
-add the same variable in Netlify's settings. The tables are created on first use. Without it, everything
+add the same variable in Vercel's settings. The tables are created on first use. Without it, everything
 else still works. A name is the only login, so anyone with the link can add or remove any name.
 
 ## How it works
 
 Plain HTML, CSS and JavaScript in `public/`, with no framework. Browsers cannot read the cinema
 sites directly, so a small piece of code in `lib/` collects the times and merges the same movie
-across cinemas. `netlify/functions/listings.mjs` runs it on Netlify and `server.js` runs it locally.
-`netlify/functions/share.mjs` fills in the link preview for shared showings.
+across cinemas. The functions in `api/` run it on Vercel and `server.js` runs it locally. `api/share.js` fills in the
+link preview for shared showings.
 
 | Cinema | Source |
 | --- | --- |
@@ -48,5 +48,6 @@ across cinemas. `netlify/functions/listings.mjs` runs it on Netlify and `server.
 | Prime | primecineplex.com |
 | Sabay | cambodiamovietimes.com (MerlMovie) |
 
-Times are refreshed about once an hour to go easy on those sites. Always check the cinema's own
+Times are refreshed every morning, and about every two hours while people visit. Each answer is saved in
+Neon, and Legend is asked slowly, one question at a time, to go easy on those sites. Always check the cinema's own
 page before you go. This is a fan project and is not connected to any of the cinemas.

@@ -6,7 +6,8 @@ import { parsePrime, splitTitle } from '../lib/sources/prime.js';
 import { parseLocationPage, parseLocations } from '../lib/sources/merlmovie.js';
 import { cleanName, handleGoing, startOf } from '../lib/going.js';
 import { describe, showId, withPreview } from '../lib/share.js';
-import { parseAttributes, parseCountry } from '../lib/sources/legend.js';
+import { answer, refresh } from '../lib/answer.js';
+import { fetchLegend, parseAttributes, parseCountry } from '../lib/sources/legend.js';
 
 const same = (a, b) => sameMovie(titleKey(a), titleKey(b));
 
@@ -119,6 +120,47 @@ test('flags Legend times that come from the backup', () => {
   assert.equal(parseLocationPage(html, 'Legend Olympia', '2026-12-31').showtimes[0].backup, true);
   assert.equal(parseLocationPage(html, 'Sabay Cinema Sorya', '2026-12-31').showtimes[0].backup, undefined);
   assert.equal(parseLocations('<a href="/phnom_penh/locations/legend_noro_mall" x="">Legend\u00a0 Noro Mall</a>')[0].name, 'Legend Noro Mall');
+});
+
+test('Legend stops at a rate limit and next time asks only for what is missing', async (t) => {
+  const pace = { pause: 0, backOff: 0, budget: 5000, keepFor: 3_600_000, tooOld: 7_200_000 };
+  let allowed = 5;
+  const asked = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    if (allowed-- <= 0) return new Response('', { status: 429 });
+    const path = String(url).split('/v1')[1];
+    asked.push(path);
+    if (path.includes('filter-date')) return Response.json([{ hasSession: true, date: 'D1' }]);
+    if (path.includes('now-showing')) return Response.json({ rows: ['A', 'B', 'C', 'D', 'E'].map((x) => ({ vistaFilmId: x, title: x })) });
+    const id = path.split('/')[2];
+    return Response.json([{ name: 'Legend Olympia', formats: [{ shortName: '2D', groups: [{ attributes: [], sessions: [{ startTime: '2099-01-01T00:00:00Z', vistaSessionId: id, vistaCinemaId: 'O' }] }] }] }]);
+  });
+  const err = await fetchLegend(undefined, pace).then(() => null, (e) => e);
+  assert.equal(err.status, 429);
+  assert.equal(err.partial.showtimes.length, 3);
+  allowed = 100;
+  const done = await fetchLegend(err.partial, pace);
+  assert.deepEqual(done.showtimes.map((s) => s.ref).sort(), ['A', 'B', 'C', 'D', 'E']);
+  assert.equal(new Set(asked).size, asked.length);
+});
+
+test('visitors get saved times at once, and only one of them starts a refresh', async () => {
+  const good = (minutesOld) => ({ checkedAt: Date.now() - minutesOld * 60_000, sources: { prime: { at: 1, error: null, data: { movies: [], showtimes: [] } } } });
+  let row = null; let claimed = false; let gathers = 0;
+  const saved = { load: async () => row, save: async (x) => { row = x; }, claim: async () => !claimed && (claimed = true) };
+  const gather = async () => { gathers++; return good(0); };
+  const tasks = [];
+  const visit = () => answer(saved, (p) => tasks.push(p), gather);
+
+  row = good(5);
+  assert.equal((await visit()).status, 200);
+  assert.equal(tasks.length, 0);
+
+  row = good(300);
+  await Promise.all([visit(), visit(), visit()]);
+  await Promise.all(tasks);
+  assert.equal(gathers, 1);
+  assert.equal(await refresh(saved, gather), 'still fresh');
 });
 
 test('merges sources without losing showings', () => {
