@@ -29,6 +29,14 @@
     {
       "source": "/i/:path*",
       "destination": "/api/share?path=/i/:path*"
+    },
+    {
+      "source": "/ours",
+      "destination": "/index.html"
+    },
+    {
+      "source": "/ours/watched",
+      "destination": "/index.html"
     }
   ],
   "crons": [

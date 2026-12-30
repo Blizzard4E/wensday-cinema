@@ -129,4 +129,31 @@ dialog[open],dialog[open]::backdrop{opacity:1}dialog[open]{transform:none}
 @starting-style{dialog[open],dialog[open]::backdrop{opacity:0}dialog[open]{transform:translateY(28px) scale(.97)}}
 .mv button:not(:disabled):hover{color:var(--hot)}
 
+/* ---------- Top of the page: the chosen movie's own colours ---------- */
+header{position:relative;overflow:hidden}
+header::after{content:"";position:absolute;inset:0;background:linear-gradient(#1b1a1f26,#1b1a1f59 50%,var(--bg))}
+.backdrop{position:absolute;inset:-60px;width:calc(100% + 120px);height:calc(100% + 120px);object-fit:cover;object-position:50% 30%;filter:blur(30px) saturate(1.6) brightness(.5)}
+.backdrop.new{animation:glow .8s ease}@keyframes glow{from{opacity:0}}
+header .wrap{position:relative;z-index:1}.rail{position:relative;z-index:1}
+#to-ours{min-height:44px;padding:0 16px;margin:3px auto 3px 0}
+@media(max-width:640px){header .wrap{justify-content:space-between}#to-ours{margin-right:0}header .days{flex-basis:100%}}
+
+/* ---------- Our movies ---------- */
+.ours h1{margin-top:22px}
+.tabs{display:flex;gap:8px;margin:14px 0 26px}
+.tabs a{position:relative;isolation:isolate;display:flex;align-items:center;min-height:44px;padding:0 18px;border:1.5px solid var(--line);border-radius:8px;color:inherit;text-decoration:none}
+.tabs [aria-current]{color:var(--onhot);border-color:#0000;font-weight:600}
+.ours img,.ours .blank{display:block;aspect-ratio:2/3;object-fit:cover;border-radius:8px;background:var(--line)}
+.plans{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,400px),1fr));gap:14px}
+.plan{display:grid;grid-template-columns:104px minmax(0,1fr);gap:16px;padding:12px;border-radius:12px;background:var(--card);color:inherit;text-decoration:none;transition:transform .2s}.plan:hover{transform:translateY(-3px)}
+.plan img,.plan .blank{width:104px}
+.ours .plan h2{display:block;font-size:19px;margin-top:4px}
+.at{color:var(--hot);font-weight:700;margin-top:6px}
+.names{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 0;padding:0;list-style:none}.names li{padding:4px 11px;border-radius:99px;background:var(--bg);font-size:14px;font-weight:600;overflow-wrap:anywhere}
+.plan .muted+.muted{margin-top:12px}
+.fan{padding:18px 0;border-top:1px solid var(--line)}
+.ours .fan h2{margin:0;font-size:22px;align-items:baseline;overflow-wrap:anywhere}.fan h2 span{flex:none;font-size:16px;color:var(--gold)}
+.fan ul{display:flex;gap:12px;overflow-x:auto;margin:12px 0 0;padding:0 0 6px;list-style:none;scrollbar-width:none}
+.fan img,.fan .blank{width:100%}.fan li{flex:none;width:92px;font-size:13px;line-height:1.25}.fan li span{display:block;margin-top:6px}
+
 @media(prefers-reduced-motion:reduce){*,::before,::after,::backdrop{animation:none!important;transition:none!important}}

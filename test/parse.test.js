@@ -101,12 +101,17 @@ test('names ignore capitals and stray spaces', () => {
 });
 
 test('the guest list refuses bad requests', async () => {
-  const guests = { list: async () => ['Dara'], join: async () => {}, leave: async () => {} };
-  const call = async (path, method = 'GET', body, g = guests) => (await handleGoing(new Request(`http://x/api/going/${path}`, { method, body, headers: { 'content-type': 'application/json' } }), g)).status;
+  const added = [];
+  const guests = { list: async () => ['Dara'], join: async () => {}, leave: async () => {}, knows: async () => false, addShowing: async (x) => added.push(x) };
+  const listings = async () => ({ showtimes: [{ id: 'dune/legend-olympia/209912312100-2d', movie: 'dune', cinema: 'legend-olympia', start: '2099-12-31T14:00:00Z' }], movies: [{ id: 'dune', title: 'Dune' }], cinemas: [{ id: 'legend-olympia', name: 'Legend Olympia' }] });
+  const call = async (path, method = 'GET', body, g = guests) => (await handleGoing(new Request(`http://x/api/going/${path}`, { method, body, headers: { 'content-type': 'application/json' } }), { listings, guests: g })).status;
   const soon = 'dune/legend-olympia/209912312100-2d';
   assert.equal(startOf('dune/legend-olympia/202612312100-2d'), Date.parse('2026-12-31T14:00:00Z'));
   assert.equal(await call(soon), 200);
   assert.equal(await call(soon, 'POST', '{"name":"Dara"}'), 200);
+  assert.equal(added[0].title, 'Dune'); // kept, so our history outlives the listing
+  assert.equal(await call(soon, 'POST', '{"invite":true}'), 200);
+  assert.equal(await call(soon.replace('dune', 'made-up'), 'POST', '{"name":"Dara"}'), 404);
   assert.equal(await call(soon, 'POST', '{"name":" "}'), 400);
   assert.equal(await call(soon, 'POST', 'nope'), 400);
   assert.equal(await call('dune/legend-olympia/202001012100-2d', 'POST', '{"name":"Dara"}'), 409);

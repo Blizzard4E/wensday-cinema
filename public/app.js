@@ -7,22 +7,25 @@ const LEEWAY = 20; // ending this many minutes late still counts as perfect
 const DEFAULTS = {
   brands: ['Prime', 'Legend', 'Sabay', 'Fable'],
   branches: ['prime-cineplex-samai-square', 'prime-cineplex-tl-sky-mall'],
-  mine: ['prime-cineplex-samai-square', 'prime-cineplex-tl-sky-mall', 'legend-olympia', 'sabay-cinema-aeon-phnom-penh'],
-  ideal: { on: true, from: 540, to: 720, end: 900, types: ['2D', '3D'] }, // minutes after midnight
+  mine: ['prime-cineplex-samai-square', 'legend-olympia', 'sabay-cinema-aeon-phnom-penh', 'sabay-cinema-aeon-sen-sok'],
+  ideal: { on: true, from: 540, to: 840, end: 1020, types: ['2D', '3D'] }, // minutes after midnight
   skipCountries: ['Cambodia'],
   skipDubs: true,
   hidePremium: false,
 };
 let saved = {};
-try { saved = JSON.parse(localStorage.getItem('wednesdays')) ?? {}; } catch { /* start fresh */ }
+try { saved = JSON.parse(localStorage.getItem('wensday-settings')) ?? {}; } catch { /* start fresh */ }
 const prefs = { ...structuredClone(DEFAULTS), ...saved, ideal: { ...DEFAULTS.ideal, ...saved.ideal } };
-const save = () => { try { localStorage.setItem('wednesdays', JSON.stringify(prefs)); } catch { /* private mode */ } };
+const save = () => { try { localStorage.setItem('wensday-settings', JSON.stringify(prefs)); } catch { /* private mode */ } };
 
 /** The showing in the address bar, such as /s/dune-part-three/legend-olympia/202612312100-2d */
 const routeId = () => location.pathname.match(/^\/[si]\/(.+?)\/?$/)?.[1] ?? null;
 /** /i/... is the same page as /s/..., plus the question "Are you going?" */
 const isInvite = () => location.pathname.startsWith('/i/');
+/** /ours lists our invites, /ours/watched is who watched what. */
+const isOurs = () => /^\/ours(\/watched)?\/?$/.test(location.pathname);
 let listScroll = 0;
+let backdropOf = null;
 
 const view = { day: null, movie: null, place: prefs.mine.length ? 'mine' : 'all', time: '', format: '' };
 let data = null;
@@ -64,7 +67,7 @@ const tile = (fill, art) => `<svg class="badge" viewBox="0 0 36 36" aria-hidden=
 const S_MARK = 'd="M19.3 4.5Q21.9 7.6 19.5 10.5L16.4 13.6Q15.2 15 16.4 16.6L17.9 18.1L14.9 21.1L11.6 17.9Q9.3 15.1 11.6 12.2Z"';
 const GRADIENT = '<svg width="0" height="0" style="position:absolute" aria-hidden="true"><linearGradient id="sabay" x1="0" y1="1" x2="1" y2="0"><stop stop-color="#7b3a8c"/><stop offset=".5" stop-color="#d63a32"/><stop offset="1" stop-color="#efb93f"/></linearGradient></svg>';
 const BADGES = {
-  Legend: tile('#c4161c', '<path fill="#fff" d="M11 8h6v14.5h9V28H11z"/>'),
+  Legend: tile('#0c0c0c', '<g transform="matrix(1 0 -.16 1 4.400 0)"><path fill="#fff" d="M7.500 7h6.500v22H7.500z"/><path fill="#e5202a" fill-rule="evenodd" d="M15.200 18.500H30V29H15.200zM16.700 20h2.700v2.200h-2.700zm4.550 0h2.700v2.200h-2.700zm4.550 0h2.700v2.200h-2.700zM16.700 25.300h2.700v2.200h-2.700zm4.550 0h2.700v2.200h-2.700zm4.550 0h2.700v2.200h-2.700z"/></g>'),
   Sabay: tile('url(#sabay)', `<path fill="#fff" ${S_MARK}/><path fill="#fff" transform="rotate(180 18 18)" ${S_MARK}/>`),
   Prime: tile('#0c0c0c', '<path fill="#fcc419" fill-rule="evenodd" d="M12.5 9H23q6 0 5 6t-7.5 6h-5l-1.2 7H8.8zM17.3 13.5l-.6 3.5h4q1.9 0 2.2-1.8t-1.5-1.7z"/><path fill="#fcc419" d="M7.5 4.5l.9 2.1 2.2.2-1.7 1.5.5 2.2-1.9-1.2-1.9 1.2.5-2.2-1.7-1.5 2.2-.2z"/>'),
   Fable: tile('#fff', '<path fill="#111" d="M9 8h17v7h-2q-.6-2.6-3.5-2.6H16v4h3.5q1.3 0 1.7-1.7h1.5v7.5h-1.5q-.4-1.8-1.7-1.8H16v3.5q0 2 2.5 2.5V28H9v-1.6q2-.5 2-2.5V12.1q0-2-2-2.5z"/><path fill="#f7931e" d="M23 24q4-1.500 6 1.800-3.500.7-6 .2z"/>'),
@@ -119,7 +122,7 @@ const FULL_DAY = { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'lon
 
 function render() {
   const id = routeId();
-  if (id) renderShow(id); else renderList();
+  if (id) renderShow(id); else if (isOurs()) renderOurs(); else renderList();
 }
 
 /** One showing on its own page: what a shared link opens. */
@@ -212,15 +215,65 @@ async function answer(method, name) {
 // Pick up friends' answers while the page is open.
 setInterval(() => { if (!document.hidden && routeId() && guests.people && !guests.asking && !guests.busy) loadGuests(); }, 30_000);
 
+// ---------- Our movies ----------
+const ours = { showings: null, error: '' };
+const thumb = (m) => (m.poster ? `<img src="${https(m.poster)}" alt="" loading="lazy">` : '<div class="blank"></div>');
+const nameTag = (p) => `<li>${esc(p.name)}</li>`;
+
+async function loadOurs() {
+  try {
+    const res = await fetch('/api/ours');
+    const body = await res.json();
+    Object.assign(ours, res.ok ? { showings: body.showings, error: '' } : { error: body.error });
+  } catch { ours.error = 'Couldn’t load our movies. Check your connection.'; }
+  if (isOurs()) draw();
+}
+
+function renderOurs() {
+  document.title = 'Our movies';
+  const watched = /watched/.test(location.pathname);
+  const all = (ours.showings ?? []).map((s) => ({ ...s, startMs: Date.parse(s.start) }));
+  const tab = (path, label, on) => `<a href="${path}" data-show${on ? ' aria-current="page"' : ''}>${on ? '<i class="pill" data-flip="pill"></i>' : ''}<span>${label}</span></a>`;
+  const body = ours.error ? `<p class="oops" role="alert">${esc(ours.error)}</p>`
+    : !ours.showings ? '<p class="muted">Loading…</p>'
+      : watched ? watchedList(all.filter((s) => s.startMs <= Date.now())) : comingUp(all.filter((s) => s.startMs > Date.now()));
+  $('#app').innerHTML = `${GRADIENT}<div class="wrap show ours"><button id="back" data-do="back" data-flip="back">‹ All movies</button>
+    <h1 data-flip="ours">Our movies</h1>
+    <nav class="tabs">${tab('/ours', 'Coming up', !watched)}${tab('/ours/watched', 'Watched', watched)}</nav>${body}</div>`;
+}
+
+function comingUp(list) {
+  if (!list.length) return '<p class="none" data-flip="o-none">No plans yet. Open a showing and tap Invite friends to start one.</p>';
+  return `<div class="plans">${list.sort((a, b) => a.startMs - b.startMs).map((s) => {
+    const local = new Date(s.startMs + 7 * 3600000); // Phnom Penh time
+    return `<a class="plan" data-flip="o:${esc(s.id)}" data-show href="/i/${esc(s.id)}">${thumb(s)}<div><h2>${esc(s.title)}</h2>
+      <p class="at">${dayName(local.toISOString().slice(0, 10))}, ${clock(local.getUTCHours() * 60 + local.getUTCMinutes())}</p><p class="muted">${esc(s.cinema)}</p>
+      ${s.people.length ? `<ul class="names">${s.people.map(nameTag).join('')}</ul>` : '<p class="muted">Nobody has said yes yet</p>'}</div></a>`;
+  }).join('')}</div>`;
+}
+
+function watchedList(list) {
+  const people = new Map();
+  for (const s of list) for (const p of s.people) {
+    if (!people.has(p.id)) people.set(p.id, { ...p, movies: new Map() });
+    people.get(p.id).movies.set(s.movie, s); // seeing a movie twice still counts as one
+  }
+  if (!people.size) return '<p class="none" data-flip="w-none">Nothing here yet. Movies you say yes to show up once they start.</p>';
+  return [...people.values()].sort((a, b) => b.movies.size - a.movies.size || a.name.localeCompare(b.name)).map((p) => `<section class="fan" data-flip="w:${p.id}">
+    <h2>${esc(p.name)}<span>${p.movies.size} ${p.movies.size === 1 ? 'movie' : 'movies'}</span></h2>
+    <ul>${[...p.movies.values()].map((s) => `<li>${thumb(s)}<span>${esc(s.title)}</span></li>`).join('')}</ul></section>`).join('');
+}
+
 function go(path) {
-  if (!routeId()) listScroll = scrollY;
+  if (!routeId() && !isOurs()) listScroll = scrollY;
   history.pushState(null, '', path);
   show();
 }
 /** Redraw for the current address, putting the list back where it was left. */
 function show() {
   if (!data) return;
-  glide($('#app'), () => { render(); scrollTo({ top: routeId() ? 0 : listScroll, behavior: 'instant' }); });
+  if (isOurs()) loadOurs();
+  glide($('#app'), () => { render(); scrollTo({ top: routeId() || isOurs() ? 0 : listScroll, behavior: 'instant' }); });
 }
 
 async function share(button) {
@@ -258,7 +311,7 @@ function renderList() {
   const scroll = { rail: $('.rail')?.scrollLeft ?? 0, days: $('.days')?.scrollLeft ?? 0 };
   const focused = document.activeElement?.id;
   $('#app').innerHTML = `${GRADIENT}
-  <header><div class="wrap"><h1>${LOGO}</h1><div class="days">${days.map((d) => `<button id="day-${d}" data-day="${d}" aria-pressed="${d === view.day}">${d === view.day ? '<i class="pill" data-flip="pill"></i>' : ''}<span>${dayName(d)}</span></button>`).join('')}</div></div></header>
+  <header>${movie?.poster ? `<img class="backdrop${backdropOf === movie.id ? '' : ' new'}" src="${https(movie.poster)}" alt="">` : ''}<div class="wrap"><h1>${LOGO}</h1><a class="btn" id="to-ours" href="/ours" data-show>Our movies</a><div class="days">${days.map((d) => `<button id="day-${d}" data-day="${d}" aria-pressed="${d === view.day}">${d === view.day ? '<i class="pill" data-flip="pill"></i>' : ''}<span>${dayName(d)}</span></button>`).join('')}</div></div></header>
   <div class="wrap">
     <div class="rail">${movies.map((m) => `<button id="movie-${esc(m.id)}" data-flip="m:${esc(m.id)}" data-movie="${esc(m.id)}" aria-pressed="${m === movie}"><div class="art" data-flip="art:${esc(m.id)}">${m.poster ? `<img src="${https(m.poster)}" alt="">` : '<div class="blank"></div>'}${m === movie ? '<i class="ring" data-flip="ring"></i>' : ''}</div><span>${esc(m.title)}</span></button>`).join('')}</div>
     <div class="pick"><div>${movie ? `<h2 data-flip="title:${esc(movie.id)}">${esc(movie.title)}</h2><p class="muted" data-flip="about:${esc(movie.id)}">${about(movie)}</p>` : ''}</div>
@@ -274,6 +327,7 @@ function renderList() {
         : `<div class="none">${upcoming.length ? 'Every movie is skipped by your settings.' : 'No upcoming showings found right now.'}</div>`)}
     <footer>Updated ${age < 1 ? 'just now' : age < 60 ? `${age} min ago` : `${Math.round(age / 60)} h ago`}.${broken.length ? ` Couldn’t reach ${esc(broken.join(' or '))}, so those times may be missing or out of date.` : ''}</footer>
   </div>`;
+  backdropOf = movie?.id;
   $('.rail').scrollLeft = scroll.rail;
   $('.days').scrollLeft = scroll.days;
   if (focused) document.getElementById(focused)?.focus({ preventScroll: true });
@@ -351,6 +405,8 @@ document.addEventListener('click', (e) => {
   if (d.do === 'share') return share(b);
   if (d.do === 'invite') {
     // Move to the invite page too, so whoever invites can say yes themselves.
+    // Put it under "Coming up" for everyone, even before the first yes.
+    fetch(`/api/going/${routeId()}`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{"invite":true}' }).catch(() => {});
     if (!isInvite()) { history.replaceState(null, '', `/i/${routeId()}`); updateGuests(); }
     return share(b);
   }
@@ -397,6 +453,7 @@ async function load() {
       const startMs = Date.parse(s.start);
       return { ...s, movie: movies.get(s.movie), cinema: cinemas.get(s.cinema), startMs, min: (startMs - Date.parse(`${s.day}T00:00:00+07:00`)) / 60000 };
     });
+    if (!data && isOurs()) loadOurs();
     data = next;
     loadedAt = Date.now();
     if (!$('#settings').open && !guests.asking) draw();
