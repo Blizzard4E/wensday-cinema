@@ -7,6 +7,7 @@ Movie times from Phnom Penh cinemas in one place, made for our friend group.
 - Fade or hide premium halls (VIP, Gold, ScreenX and so on)
 - Put your favourite brand and branches first
 - Skip movies by country, and skip Khmer dubs
+- Open any showing on its own page and share the link; chat apps preview it with the poster, time and cinema
 
 Settings are saved in each person's own browser.
 
@@ -30,6 +31,7 @@ Import this repo in Netlify. `netlify.toml` already has the settings, so leave t
 Plain HTML, CSS and JavaScript in `public/`, with no framework. Browsers cannot read the cinema
 sites directly, so a small piece of code in `lib/` collects the times and merges the same movie
 across cinemas. `netlify/functions/listings.mjs` runs it on Netlify and `server.js` runs it locally.
+`netlify/functions/share.mjs` fills in the link preview for shared showings.
 
 | Cinema | Source |
 | --- | --- |

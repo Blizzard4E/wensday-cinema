@@ -18,6 +18,10 @@ try { saved = JSON.parse(localStorage.getItem('wednesdays')) ?? {}; } catch { /*
 const prefs = { ...structuredClone(DEFAULTS), ...saved, ideal: { ...DEFAULTS.ideal, ...saved.ideal } };
 const save = () => { try { localStorage.setItem('wednesdays', JSON.stringify(prefs)); } catch { /* private mode */ } };
 
+/** The showing in the address bar, such as /s/dune-part-three/legend-olympia/202612312100-2d */
+const routeId = () => location.pathname.match(/^\/s\/(.+?)\/?$/)?.[1] ?? null;
+let listScroll = 0;
+
 const view = { day: null, movie: null, place: prefs.mine.length ? 'mine' : 'all', time: '', format: '' };
 let data = null;
 let loadedAt = 0;
@@ -83,7 +87,10 @@ function glide(root, redraw) {
     if (was) {
       const x = was.left - now.left - (up ? up.left - upNow.left : 0);
       const y = was.top - now.top - (up ? up.top - upNow.top : 0);
-      if (Math.abs(x) + Math.abs(y) > 1) el.animate([{ transform: `translate(${x}px,${y}px)` }, { transform: 'none' }], { duration: 420, easing: EASE });
+      const size = el.dataset.flip.startsWith('art:') && now.width ? was.width / now.width : 1;
+      if (Math.abs(x) + Math.abs(y) > 1 || size !== 1) el.animate([{ transformOrigin: '0 0', transform: `translate(${x}px,${y}px) scale(${size})` }, { transformOrigin: '0 0', transform: 'none' }], { duration: size === 1 ? 420 : 560, easing: EASE });
+    } else if (el.dataset.flip.startsWith('art:')) {
+      continue; // its button already fades in
     } else if (now.top < innerHeight && now.bottom > 0) {
       el.animate([{ opacity: 0, transform: 'translateY(14px) scale(.96)' }, { opacity: 1, transform: 'none' }], { duration: 380, delay: Math.min(fresh++ * 22, 420), easing: EASE, fill: 'backwards' });
     }
@@ -96,14 +103,80 @@ function card(s) {
   const extras = [s.format, ...s.extras].join(' · ');
   const tip = [s.lang && `Spoken: ${s.lang}`, s.subs.length && `Subtitles: ${s.subs.join(', ')}`].filter(Boolean).join('. ');
   const cls = ['t', isPremium(s) && 'px', prefs.ideal.on && (best ? 'best' : 'dim')].filter(Boolean).join(' ');
-  return `<a class="${cls}" data-flip="t:${esc([s.movie.id, s.cinema.id, s.start, extras, s.url].join('|'))}" href="${https(s.url)}" target="_blank" rel="noopener noreferrer" title="${esc(tip)}">${best ? '<b role="img" aria-label="Perfect time">★</b>' : ''}${clock(s.min)}<small>${esc(extras)}</small>${s.movie.runtime ? `<small>ends ${clock(s.min + s.movie.runtime)}</small>` : ''}</a>`;
+  return `<a class="${cls}" data-flip="t:${esc([s.movie.id, s.cinema.id, s.start, extras, s.url].join('|'))}" href="/s/${esc(s.id)}" data-show="${esc(s.id)}" title="${esc(tip)}">${best ? '<b role="img" aria-label="Perfect time">★</b>' : ''}${clock(s.min)}<small>${esc(extras)}</small>${s.movie.runtime ? `<small>ends ${clock(s.min + s.movie.runtime)}</small>` : ''}</a>`;
 }
 
 function draw() {
   if (data) glide($('#app'), render);
 }
 
+const FULL_DAY = { timeZone: 'UTC', weekday: 'long', day: 'numeric', month: 'long' };
+
 function render() {
+  const id = routeId();
+  if (id) renderShow(id); else renderList();
+}
+
+/** One showing on its own page: what a shared link opens. */
+function renderShow(id) {
+  const s = data.showtimes.find((x) => x.id === id);
+  const movie = s?.movie ?? data.movies.find((m) => m.id === id.split('/')[0]);
+  const back = '<button id="back" data-do="back" data-flip="back">‹ All movies</button>';
+  document.title = s ? `${s.movie.title} at ${fullName(s.cinema)}` : 'Wensday cinema';
+  if (!s) {
+    $('#app').innerHTML = `${GRADIENT}<div class="wrap show">${back}<div class="gone" data-flip="gone"><h1>This showing isn’t listed any more</h1><p>It may have finished, or the cinema changed its times.${movie ? ` ${esc(movie.title)} still has other showings.` : ''}</p>${movie ? `<button class="main" data-do="other" data-id="${esc(movie.id)}">See other times</button>` : ''}</div></div>`;
+    return;
+  }
+  // The real calendar date: a 12:30 AM showing belongs to the next day.
+  const date = new Date(s.startMs + 7 * 3600000).toLocaleDateString('en-GB', FULL_DAY);
+  const facts = [
+    ['Format', [s.format, ...s.extras].join(' · ')],
+    ['Ends', s.movie.runtime && `Around ${clock(s.min + s.movie.runtime)}, plus ads and trailers`],
+    ['Spoken', s.lang],
+    ['Subtitles', s.subs.join(', ')],
+  ].filter(([, v]) => v);
+  const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.cinema.name} Phnom Penh`)}`;
+  $('#app').innerHTML = `${GRADIENT}<div class="wrap show">${back}
+    <article>
+      <div class="poster" data-flip="art:${esc(s.movie.id)}"><img src="${https(s.movie.poster)}" alt="Poster for ${esc(s.movie.title)}"></div>
+      <div class="info">
+        <h1 data-flip="d1">${esc(s.movie.title)}</h1><p class="muted" data-flip="d2">${about(s.movie)}</p>
+        <p class="when" data-flip="d3">${clock(s.min)}<span>${date}</span></p>
+        ${isPerfect(s) ? '<p class="fits" data-flip="d4"><span aria-hidden="true">★</span> Fits your perfect time</p>' : ''}
+        <h2 data-flip="d5">${badge(s.cinema.chain)}<span>${esc(fullName(s.cinema))}</span><a href="${esc(map)}" target="_blank" rel="noopener noreferrer">Map</a></h2>
+        <dl data-flip="d6">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+        <div class="acts" data-flip="d7"><button class="main" id="share" data-do="share">Share</button>${s.startMs > Date.now() ? `<a class="btn" href="${https(s.url)}" target="_blank" rel="noopener noreferrer">Book at ${esc(s.cinema.chain)}</a>` : '<span class="muted">This showing has already started.</span>'}</div>
+      </div>
+    </article></div>`;
+}
+
+function go(path) {
+  if (!routeId()) listScroll = scrollY;
+  history.pushState(null, '', path);
+  show();
+}
+/** Redraw for the current address, putting the list back where it was left. */
+function show() {
+  if (!data) return;
+  glide($('#app'), () => { render(); scrollTo({ top: routeId() ? 0 : listScroll, behavior: 'instant' }); });
+}
+
+async function share(button) {
+  const url = location.origin + location.pathname;
+  // Phones open their own share sheet. Computers copy the link instead.
+  if (navigator.share && matchMedia('(pointer: coarse)').matches) {
+    try { await navigator.share({ url }); } catch { /* closed without sharing */ }
+    return;
+  }
+  try {
+    await navigator.clipboard.writeText(url);
+    button.textContent = 'Link copied';
+    setTimeout(() => { button.textContent = 'Share'; }, 2000);
+  } catch { prompt('Copy this link', url); }
+}
+
+function renderList() {
+  document.title = 'Wensday cinema';
   const upcoming = data.showtimes.filter((s) => s.startMs > Date.now());
   const allowed = upcoming.filter((s) => !isSkipped(s));
   const days = [...new Set(allowed.map((s) => s.day))].sort();
@@ -124,7 +197,7 @@ function render() {
   $('#app').innerHTML = `${GRADIENT}
   <header><div class="wrap"><h1>${LOGO}</h1><div class="days">${days.map((d) => `<button id="day-${d}" data-day="${d}" aria-pressed="${d === view.day}">${d === view.day ? '<i class="pill" data-flip="pill"></i>' : ''}<span>${dayName(d)}</span></button>`).join('')}</div></div></header>
   <div class="wrap">
-    <div class="rail">${movies.map((m) => `<button id="movie-${esc(m.id)}" data-flip="m:${esc(m.id)}" data-movie="${esc(m.id)}" aria-pressed="${m === movie}"><div class="art"><img src="${https(m.poster)}" alt="">${m === movie ? '<i class="ring" data-flip="ring"></i>' : ''}</div><span>${esc(m.title)}</span></button>`).join('')}</div>
+    <div class="rail">${movies.map((m) => `<button id="movie-${esc(m.id)}" data-flip="m:${esc(m.id)}" data-movie="${esc(m.id)}" aria-pressed="${m === movie}"><div class="art" data-flip="art:${esc(m.id)}"><img src="${https(m.poster)}" alt="">${m === movie ? '<i class="ring" data-flip="ring"></i>' : ''}</div><span>${esc(m.title)}</span></button>`).join('')}</div>
     <div class="pick"><div>${movie ? `<h2 data-flip="title:${esc(movie.id)}">${esc(movie.title)}</h2><p class="muted" data-flip="about:${esc(movie.id)}">${about(movie)}</p>` : ''}</div>
       <div class="filters">
         <select id="f-place" data-filter="place" aria-label="Cinema">${option('mine', `My cinemas (${prefs.mine.length})`, view.place)}${option('all', 'All cinemas', view.place)}${cinemas.map((c) => option(c.id, fullName(c), view.place)).join('')}</select>
@@ -205,11 +278,16 @@ function changeSetting({ id, checked, value }) {
 
 // ---------- Events ----------
 document.addEventListener('click', (e) => {
+  const link = e.target.closest('[data-show]');
+  if (link && !e.ctrlKey && !e.metaKey && !e.shiftKey) { e.preventDefault(); return go(link.getAttribute('href')); }
   const b = e.target.closest('button');
   if (!b) return;
   const d = b.dataset;
   if (d.move) { move(d.move, d.id, +d.step); save(); return drawSettings(); }
   if (d.do === 'settings') { renderSettings(); $('.body').scrollTop = 0; return $('#settings').showModal(); }
+  if (d.do === 'share') return share(b);
+  if (d.do === 'back') return go('/');
+  if (d.do === 'other') { view.movie = d.id; view.place = 'all'; return go('/'); }
   if (d.day) view.day = d.day;
   else if (d.movie) view.movie = d.movie;
   else if (d.do === 'premium') { prefs.hidePremium = !prefs.hidePremium; save(); }
@@ -230,6 +308,7 @@ document.addEventListener('change', (e) => {
   else if (e.target.dataset.filter) { view[e.target.dataset.filter] = e.target.value; draw(); }
 });
 $('#settings').addEventListener('close', draw);
+addEventListener('popstate', show);
 
 async function load() {
   try {

@@ -2,6 +2,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { getListings } from './lib/store.js';
+import { describe, withPreview } from './lib/share.js';
 
 const PORT = process.env.PORT || 3000;
 const FILES = {
@@ -20,6 +21,10 @@ createServer(async (req, res) => {
   };
   try {
     if (pathname === '/api/listings') return send(200, 'application/json', JSON.stringify(await getListings()));
+    if (pathname.startsWith('/s/')) {
+      const html = await readFile(new URL('./public/index.html', import.meta.url), 'utf8');
+      return send(200, 'text/html; charset=utf-8', withPreview(html, describe(pathname, await getListings()), `http://${req.headers.host}${pathname}`));
+    }
     const file = FILES[pathname];
     if (!file) return send(404, 'text/plain', 'Not found');
     send(200, file[1], await readFile(new URL(`./public/${file[0]}`, import.meta.url)));

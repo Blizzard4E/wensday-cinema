@@ -4,6 +4,7 @@ import { merge, titleKey, sameMovie } from '../lib/merge.js';
 import { cinemaDay, get, parseFormat } from '../lib/util.js';
 import { parsePrime, splitTitle } from '../lib/sources/prime.js';
 import { parseLocationPage } from '../lib/sources/merlmovie.js';
+import { describe, showId, withPreview } from '../lib/share.js';
 import { parseAttributes, parseCountry } from '../lib/sources/legend.js';
 
 const same = (a, b) => sameMovie(titleKey(a), titleKey(b));
@@ -70,6 +71,25 @@ test('retries a hiccup but never a rate limit', async (t) => {
   };
   assert.equal(await calls(500), 2);
   assert.equal(await calls(429), 1);
+});
+
+test('a shared link describes its showing, even after it is delisted', () => {
+  const s = { movie: 'dune', cinema: 'legend-olympia', start: '2026-12-31T17:30:00.000Z', format: 'ScreenX', extras: ['Atmos'] };
+  s.id = showId(s);
+  assert.equal(s.id, 'dune/legend-olympia/202701010030-screenx-atmos');
+  const listings = { movies: [{ id: 'dune', title: 'Dune', runtime: 150, poster: 'https://x.test/p.png' }], cinemas: [{ id: 'legend-olympia', name: 'Legend Olympia' }], showtimes: [s] };
+  const info = describe(`/s/${s.id}`, listings);
+  assert.match(info.title, /^Dune · Fri,? 1 Jan, 12:30 AM$/);
+  assert.equal(info.description, 'Legend Olympia · ScreenX, Atmos · ends around 3:00 AM');
+  assert.equal(info.image, 'https://x.test/p.png');
+  assert.equal(describe(`/s/${s.id}`, null).description, 'Legend Olympia · SCREENX ATMOS');
+  assert.equal(describe('/s/nonsense', listings), null);
+});
+
+test('preview tags cannot be used to inject markup', () => {
+  const html = withPreview('<head><!--preview--><title>x</title><!--/preview--></head>', { title: '"><script>$&', description: '<b>', image: null }, 'https://a.test/"');
+  assert.ok(!/<script>|<b>|\/""/.test(html));
+  assert.ok(!html.includes('<title>x</title>'));
 });
 
 test('merges sources without losing showings', () => {
