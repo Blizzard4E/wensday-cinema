@@ -4,10 +4,15 @@
   "private": true,
   "description": "Phnom Penh movie showtimes from every cinema in one place",
   "type": "module",
-  "engines": { "node": ">=20" },
+  "engines": {
+    "node": ">=20.12"
+  },
   "scripts": {
     "start": "node server.js",
     "dev": "node --watch server.js",
     "test": "node --test"
+  },
+  "dependencies": {
+    "@neondatabase/serverless": "^1.2.2"
   }
 }

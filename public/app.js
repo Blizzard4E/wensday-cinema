@@ -19,7 +19,9 @@ const prefs = { ...structuredClone(DEFAULTS), ...saved, ideal: { ...DEFAULTS.ide
 const save = () => { try { localStorage.setItem('wednesdays', JSON.stringify(prefs)); } catch { /* private mode */ } };
 
 /** The showing in the address bar, such as /s/dune-part-three/legend-olympia/202612312100-2d */
-const routeId = () => location.pathname.match(/^\/s\/(.+?)\/?$/)?.[1] ?? null;
+const routeId = () => location.pathname.match(/^\/[si]\/(.+?)\/?$/)?.[1] ?? null;
+/** /i/... is the same page as /s/..., plus the question "Are you going?" */
+const isInvite = () => location.pathname.startsWith('/i/');
 let listScroll = 0;
 
 const view = { day: null, movie: null, place: prefs.mine.length ? 'mine' : 'all', time: '', format: '' };
@@ -144,11 +146,67 @@ function renderShow(id) {
         <p class="when" data-flip="d3">${clock(s.min)}<span>${date}</span></p>
         ${isPerfect(s) ? '<p class="fits" data-flip="d4"><span aria-hidden="true">★</span> Fits your perfect time</p>' : ''}
         <h2 data-flip="d5">${badge(s.cinema.chain)}<span>${esc(fullName(s.cinema))}</span><a href="${esc(map)}" target="_blank" rel="noopener noreferrer">Map</a></h2>
+        <div id="guests" data-flip="d8"></div>
         <dl data-flip="d6">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
-        <div class="acts" data-flip="d7"><button class="main" id="share" data-do="share">Share</button>${s.startMs > Date.now() ? `<a class="btn" href="${https(s.url)}" target="_blank" rel="noopener noreferrer">Book at ${esc(s.cinema.chain)}</a>` : '<span class="muted">This showing has already started.</span>'}</div>
+        <div class="acts" data-flip="d7"><button class="main" id="invite" data-do="invite"${s.startMs > Date.now() ? '' : ' hidden'}>Invite friends</button><button class="btn" id="share" data-do="share">Share</button>${s.startMs > Date.now() ? `<a class="btn" href="${https(s.url)}" target="_blank" rel="noopener noreferrer">Book at ${esc(s.cinema.chain)}</a>` : '<span class="muted">This showing has already started.</span>'}</div>
       </div>
     </article></div>`;
+  if (guests.id !== id) { Object.assign(guests, { id, people: null, error: '', asking: false, busy: false }); loadGuests(); }
+  renderGuests();
 }
+
+// ---------- Who is going ----------
+let myName = '';
+try { myName = localStorage.getItem('wensday-name') ?? ''; } catch { /* private mode */ }
+const guests = { id: null, people: null, error: '', asking: false, busy: false };
+const sameName = (a, b) => a.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase() === b.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase();
+
+function renderGuests() {
+  const box = $('#guests');
+  if (!box) return;
+  const { people, error, asking, busy } = guests;
+  const s = data.showtimes.find((x) => x.id === guests.id);
+  const open = isInvite() && s?.startMs > Date.now();
+  const mine = myName && people?.find((p) => sameName(p, myName));
+  const ask = !open || !people ? '' : mine
+    ? `<p class="yes" data-flip="g-yes">You’re going, ${esc(mine)}! <button id="g-no" data-do="no"${busy ? ' disabled' : ''}>Can’t make it</button></p>`
+    : asking
+      ? `<form id="g-form" data-flip="g-form"><label for="g-name">Your name</label><div><input id="g-name" maxlength="30" autocomplete="nickname" required value="${esc(myName)}"><button class="main"${busy ? ' disabled' : ''}>${busy ? 'Saving…' : 'I’m in'}</button></div></form>`
+      : '<div class="ask" data-flip="g-ask"><strong>Are you going?</strong><button class="main" id="g-yes" data-do="yes">Yes</button></div>';
+  const list = people?.length
+    ? `<h3 data-flip="g-count">${people.length} going</h3><ul>${people.map((p) => `<li data-flip="g:${esc(p.toLowerCase())}">${esc(p)}</li>`).join('')}</ul>`
+    : open && people ? '<p class="muted">Nobody yet. Be the first!</p>' : '';
+  box.className = ask || list || (error && isInvite()) ? 'on' : '';
+  box.innerHTML = `${ask}${error && isInvite() ? `<p class="oops" role="alert">${esc(error)}</p>` : ''}${list}`;
+}
+const updateGuests = () => { const box = $('#guests'); if (box) glide(box, renderGuests); };
+
+async function callGuests(method, name) {
+  const { id } = guests;
+  let next;
+  try {
+    const res = await fetch(`/api/going/${id}`, name === undefined ? {} : { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify({ name }) });
+    const body = await res.json();
+    next = res.ok ? { people: body.people, error: '' } : { error: body.error };
+  } catch { next = { error: 'Couldn’t reach the guest list. Check your connection.' }; }
+  if (guests.id !== id) return false; // moved to another showing meanwhile
+  Object.assign(guests, next, { busy: false });
+  return !next.error;
+}
+async function loadGuests() {
+  await callGuests('GET');
+  if (!guests.asking && !guests.busy) updateGuests();
+}
+async function answer(method, name) {
+  if (guests.busy) return;
+  if (method === 'POST') { myName = name.trim().replace(/\s+/g, ' '); try { localStorage.setItem('wensday-name', myName); } catch { /* private mode */ } }
+  guests.busy = true;
+  renderGuests();
+  if (await callGuests(method, name)) guests.asking = false;
+  updateGuests();
+}
+// Pick up friends' answers while the page is open.
+setInterval(() => { if (!document.hidden && routeId() && guests.people && !guests.asking && !guests.busy) loadGuests(); }, 30_000);
 
 function go(path) {
   if (!routeId()) listScroll = scrollY;
@@ -162,7 +220,8 @@ function show() {
 }
 
 async function share(button) {
-  const url = location.origin + location.pathname;
+  const label = button.textContent;
+  const url = `${location.origin}/${button.id === 'invite' ? 'i' : 's'}/${routeId()}`;
   // Phones open their own share sheet. Computers copy the link instead.
   if (navigator.share && matchMedia('(pointer: coarse)').matches) {
     try { await navigator.share({ url }); } catch { /* closed without sharing */ }
@@ -171,7 +230,7 @@ async function share(button) {
   try {
     await navigator.clipboard.writeText(url);
     button.textContent = 'Link copied';
-    setTimeout(() => { button.textContent = 'Share'; }, 2000);
+    setTimeout(() => { button.textContent = label; }, 2000);
   } catch { prompt('Copy this link', url); }
 }
 
@@ -286,6 +345,13 @@ document.addEventListener('click', (e) => {
   if (d.move) { move(d.move, d.id, +d.step); save(); return drawSettings(); }
   if (d.do === 'settings') { renderSettings(); $('.body').scrollTop = 0; return $('#settings').showModal(); }
   if (d.do === 'share') return share(b);
+  if (d.do === 'invite') {
+    // Move to the invite page too, so whoever invites can say yes themselves.
+    if (!isInvite()) { history.replaceState(null, '', `/i/${routeId()}`); updateGuests(); }
+    return share(b);
+  }
+  if (d.do === 'yes') { guests.asking = true; updateGuests(); return $('#g-name').focus(); }
+  if (d.do === 'no') return answer('DELETE', myName);
   if (d.do === 'back') return go('/');
   if (d.do === 'other') { view.movie = d.id; view.place = 'all'; return go('/'); }
   if (d.day) view.day = d.day;
@@ -307,6 +373,12 @@ document.addEventListener('change', (e) => {
   if (e.target.closest('#settings')) changeSetting(e.target);
   else if (e.target.dataset.filter) { view[e.target.dataset.filter] = e.target.value; draw(); }
 });
+document.addEventListener('submit', (e) => {
+  if (e.target.id !== 'g-form') return;
+  e.preventDefault();
+  const name = $('#g-name').value;
+  if (name.trim()) answer('POST', name);
+});
 $('#settings').addEventListener('close', draw);
 addEventListener('popstate', show);
 
@@ -323,7 +395,7 @@ async function load() {
     });
     data = next;
     loadedAt = Date.now();
-    if (!$('#settings').open) draw();
+    if (!$('#settings').open && !guests.asking) draw();
   } catch (err) {
     console.error(err);
     if (!data) $('#app').innerHTML = '<p class="wrap loading">Couldn’t load movie times. Check your connection and refresh the page.</p>';

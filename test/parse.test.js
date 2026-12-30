@@ -4,6 +4,7 @@ import { merge, titleKey, sameMovie } from '../lib/merge.js';
 import { cinemaDay, get, parseFormat } from '../lib/util.js';
 import { parsePrime, splitTitle } from '../lib/sources/prime.js';
 import { parseLocationPage } from '../lib/sources/merlmovie.js';
+import { cleanName, handleGoing, startOf } from '../lib/going.js';
 import { describe, showId, withPreview } from '../lib/share.js';
 import { parseAttributes, parseCountry } from '../lib/sources/legend.js';
 
@@ -90,6 +91,27 @@ test('preview tags cannot be used to inject markup', () => {
   const html = withPreview('<head><!--preview--><title>x</title><!--/preview--></head>', { title: '"><script>$&', description: '<b>', image: null }, 'https://a.test/"');
   assert.ok(!/<script>|<b>|\/""/.test(html));
   assert.ok(!html.includes('<title>x</title>'));
+});
+
+test('names ignore capitals and stray spaces', () => {
+  assert.deepEqual(cleanName('  DARA   Sok '), { name: 'DARA Sok', key: 'dara sok' });
+  assert.equal(cleanName('សុខា').name, 'សុខា');
+  for (const bad of ['', '   ', '!!!', 'x'.repeat(31), null, 5]) assert.equal(cleanName(bad), null);
+});
+
+test('the guest list refuses bad requests', async () => {
+  const guests = { list: async () => ['Dara'], join: async () => {}, leave: async () => {} };
+  const call = async (path, method = 'GET', body, g = guests) => (await handleGoing(new Request(`http://x/api/going/${path}`, { method, body, headers: { 'content-type': 'application/json' } }), g)).status;
+  const soon = 'dune/legend-olympia/209912312100-2d';
+  assert.equal(startOf('dune/legend-olympia/202612312100-2d'), Date.parse('2026-12-31T14:00:00Z'));
+  assert.equal(await call(soon), 200);
+  assert.equal(await call(soon, 'POST', '{"name":"Dara"}'), 200);
+  assert.equal(await call(soon, 'POST', '{"name":" "}'), 400);
+  assert.equal(await call(soon, 'POST', 'nope'), 400);
+  assert.equal(await call('dune/legend-olympia/202001012100-2d', 'POST', '{"name":"Dara"}'), 409);
+  assert.equal(await call('nonsense'), 404);
+  assert.equal(await call(soon, 'PUT', '{}'), 405);
+  assert.equal(await call(soon, 'GET', undefined, null), 503);
 });
 
 test('merges sources without losing showings', () => {

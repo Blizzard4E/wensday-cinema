@@ -1,6 +1,6 @@
 import { describe, withPreview } from '../../lib/share.js';
 
-export const config = { path: '/s/*' };
+export const config = { path: ['/s/*', '/i/*'] };
 
 // Runs when someone opens a shared link, or when a chat app looks at it to build a preview.
 export default async (req) => {

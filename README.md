@@ -7,15 +7,17 @@ Movie times from Phnom Penh cinemas in one place, made for our friend group.
 - Fade or hide premium halls (VIP, Gold, ScreenX and so on)
 - Put your favourite brand and branches first
 - Skip movies by country, and skip Khmer dubs
+- Invite friends to a showing, and see who said yes
 - Open any showing on its own page and share the link; chat apps preview it with the poster, time and cinema
 
 Settings are saved in each person's own browser.
 
 ## Run it
 
-Needs Node 20 or newer. There is nothing to install.
+Needs Node 20.12 or newer.
 
 ```
+npm install
 npm start
 npm test
 ```
@@ -25,6 +27,13 @@ Then open http://localhost:3000.
 ## Put it online
 
 Import this repo in Netlify. `netlify.toml` already has the settings, so leave the build command empty.
+
+## Guest list
+
+Invite links let friends say yes and add their name. That needs a free [Neon](https://neon.tech) Postgres
+database. Put its connection string in `DATABASE_URL`: copy `.env.example` to `.env` on your computer, and
+add the same variable in Netlify's settings. The tables are created on first use. Without it, everything
+else still works. A name is the only login, so anyone with the link can add or remove any name.
 
 ## How it works
 
