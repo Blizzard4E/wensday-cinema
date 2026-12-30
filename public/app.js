@@ -31,10 +31,13 @@ let loadedAt = 0;
 // ---------- Rules ----------
 const isPremium = (s) => /IMAX|ScreenX|4DX/.test(s.format) || s.extras.some((x) => x !== '3D');
 const isDub = (s) => /^Khmer/.test(s.lang ?? '') && !!s.movie.country && s.movie.country !== 'Cambodia';
-const isSkipped = (s) => prefs.skipCountries.includes(s.movie.country) || (prefs.skipDubs && isDub(s));
+/** Khmer-spoken with no country given: it is Cambodian or a dub, so skip it when both are skipped. */
+const isKhmerEitherWay = (s) => !s.movie.country && /^Khmer/.test(s.lang ?? '') && prefs.skipDubs && prefs.skipCountries.includes('Cambodia');
+const isSkipped = (s) => isKhmerEitherWay(s) || prefs.skipCountries.includes(s.movie.country) || (prefs.skipDubs && isDub(s));
 const isPerfect = (s) => {
   const w = prefs.ideal;
-  return w.on && s.min >= w.from && s.min <= w.to && s.movie.runtime > 0
+  // Backup times can be off and do not say if a hall is Gold or ScreenX, so never call one perfect.
+  return w.on && !s.backup && s.min >= w.from && s.min <= w.to && s.movie.runtime > 0
     && s.min + s.movie.runtime <= w.end + LEEWAY && w.types.includes(isPremium(s) ? 'premium' : s.format);
 };
 const rank = (s) => (isPerfect(s) ? 0 : isPremium(s) ? 2 : 1);
@@ -140,12 +143,13 @@ function renderShow(id) {
   const map = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${s.cinema.name} Phnom Penh`)}`;
   $('#app').innerHTML = `${GRADIENT}<div class="wrap show">${back}
     <article>
-      <div class="poster" data-flip="art:${esc(s.movie.id)}"><img src="${https(s.movie.poster)}" alt="Poster for ${esc(s.movie.title)}"></div>
+      <div class="poster" data-flip="art:${esc(s.movie.id)}">${s.movie.poster ? `<img src="${https(s.movie.poster)}" alt="Poster for ${esc(s.movie.title)}">` : '<div class="blank"></div>'}</div>
       <div class="info">
         <h1 data-flip="d1">${esc(s.movie.title)}</h1><p class="muted" data-flip="d2">${about(s.movie)}</p>
         <p class="when" data-flip="d3">${clock(s.min)}<span>${date}</span></p>
         ${isPerfect(s) ? '<p class="fits" data-flip="d4"><span aria-hidden="true">★</span> Fits your perfect time</p>' : ''}
         <h2 data-flip="d5">${badge(s.cinema.chain)}<span>${esc(fullName(s.cinema))}</span><a href="${esc(map)}" target="_blank" rel="noopener noreferrer">Map</a></h2>
+        ${s.backup ? `<p class="oops">Legend’s site isn’t answering, so this time comes from another listing. Check it with ${esc(s.cinema.chain)} before you go.</p>` : ''}
         <div id="guests" data-flip="d8"></div>
         <dl data-flip="d6">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
         <div class="acts" data-flip="d7"><button class="main" id="invite" data-do="invite"${s.startMs > Date.now() ? '' : ' hidden'}>Invite friends</button><button class="btn" id="share" data-do="share">Share</button>${s.startMs > Date.now() ? `<a class="btn" href="${https(s.url)}" target="_blank" rel="noopener noreferrer">Book at ${esc(s.cinema.chain)}</a>` : '<span class="muted">This showing has already started.</span>'}</div>
@@ -256,7 +260,7 @@ function renderList() {
   $('#app').innerHTML = `${GRADIENT}
   <header><div class="wrap"><h1>${LOGO}</h1><div class="days">${days.map((d) => `<button id="day-${d}" data-day="${d}" aria-pressed="${d === view.day}">${d === view.day ? '<i class="pill" data-flip="pill"></i>' : ''}<span>${dayName(d)}</span></button>`).join('')}</div></div></header>
   <div class="wrap">
-    <div class="rail">${movies.map((m) => `<button id="movie-${esc(m.id)}" data-flip="m:${esc(m.id)}" data-movie="${esc(m.id)}" aria-pressed="${m === movie}"><div class="art" data-flip="art:${esc(m.id)}"><img src="${https(m.poster)}" alt="">${m === movie ? '<i class="ring" data-flip="ring"></i>' : ''}</div><span>${esc(m.title)}</span></button>`).join('')}</div>
+    <div class="rail">${movies.map((m) => `<button id="movie-${esc(m.id)}" data-flip="m:${esc(m.id)}" data-movie="${esc(m.id)}" aria-pressed="${m === movie}"><div class="art" data-flip="art:${esc(m.id)}">${m.poster ? `<img src="${https(m.poster)}" alt="">` : '<div class="blank"></div>'}${m === movie ? '<i class="ring" data-flip="ring"></i>' : ''}</div><span>${esc(m.title)}</span></button>`).join('')}</div>
     <div class="pick"><div>${movie ? `<h2 data-flip="title:${esc(movie.id)}">${esc(movie.title)}</h2><p class="muted" data-flip="about:${esc(movie.id)}">${about(movie)}</p>` : ''}</div>
       <div class="filters">
         <select id="f-place" data-filter="place" aria-label="Cinema">${option('mine', `My cinemas (${prefs.mine.length})`, view.place)}${option('all', 'All cinemas', view.place)}${cinemas.map((c) => option(c.id, fullName(c), view.place)).join('')}</select>
@@ -265,7 +269,7 @@ function renderList() {
         <button id="premium" data-do="premium" aria-pressed="${prefs.hidePremium}">Hide premium</button>
         <button id="open-settings" data-do="settings">Settings</button>
       </div></div>
-    ${rows.map(([c, list]) => `<div class="row" data-flip="r:${c.id}"><h3>${badge(c.chain)}<span>${esc(fullName(c))}</span></h3><div class="times">${(prefs.ideal.on ? [...list].sort((a, b) => rank(a) - rank(b) || a.startMs - b.startMs) : list).map(card).join('')}</div></div>`).join('')
+    ${rows.map(([c, list]) => `<div class="row" data-flip="r:${c.id}"><h3>${badge(c.chain)}<span>${esc(fullName(c))}${list.some((s) => s.backup) ? '<small>Times may be off</small>' : ''}</span></h3><div class="times">${(prefs.ideal.on ? [...list].sort((a, b) => rank(a) - rank(b) || a.startMs - b.startMs) : list).map(card).join('')}</div></div>`).join('')
       || (movie ? `<div class="none" data-flip="none">No showings match these filters.${view.place !== 'all' ? '<button data-do="all">Show all cinemas</button>' : ''}</div>`
         : `<div class="none">${upcoming.length ? 'Every movie is skipped by your settings.' : 'No upcoming showings found right now.'}</div>`)}
     <footer>Updated ${age < 1 ? 'just now' : age < 60 ? `${age} min ago` : `${Math.round(age / 60)} h ago`}.${broken.length ? ` Couldn’t reach ${esc(broken.join(' or '))}, so those times may be missing or out of date.` : ''}</footer>

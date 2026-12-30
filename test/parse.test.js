@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { merge, titleKey, sameMovie } from '../lib/merge.js';
 import { cinemaDay, get, parseFormat } from '../lib/util.js';
 import { parsePrime, splitTitle } from '../lib/sources/prime.js';
-import { parseLocationPage } from '../lib/sources/merlmovie.js';
+import { parseLocationPage, parseLocations } from '../lib/sources/merlmovie.js';
 import { cleanName, handleGoing, startOf } from '../lib/going.js';
 import { describe, showId, withPreview } from '../lib/share.js';
 import { parseAttributes, parseCountry } from '../lib/sources/legend.js';
@@ -112,6 +112,13 @@ test('the guest list refuses bad requests', async () => {
   assert.equal(await call('nonsense'), 404);
   assert.equal(await call(soon, 'PUT', '{}'), 405);
   assert.equal(await call(soon, 'GET', undefined, null), 503);
+});
+
+test('flags Legend times that come from the backup', () => {
+  const html = '<div class="movie"><img src="https://x/p.png" class="poster style=""><br>Dune<br></p><div class="time"><p>2D</p><a href="https://s/1" target="_blank">10:30</a></div></div>';
+  assert.equal(parseLocationPage(html, 'Legend Olympia', '2026-12-31').showtimes[0].backup, true);
+  assert.equal(parseLocationPage(html, 'Sabay Cinema Sorya', '2026-12-31').showtimes[0].backup, undefined);
+  assert.equal(parseLocations('<a href="/phnom_penh/locations/legend_noro_mall" x="">Legend\u00a0 Noro Mall</a>')[0].name, 'Legend Noro Mall');
 });
 
 test('merges sources without losing showings', () => {
